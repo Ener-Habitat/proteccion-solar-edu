@@ -16,6 +16,7 @@ from datetime import date, datetime
 from shiny import App, reactive, render, ui
 
 from charts import render_sunpath, render_window_shadow
+from content import edu
 from data.cities import CUSTOM, DEFAULT_KEY, city_lat, select_choices
 from solar.geometry import sun_at
 
@@ -238,36 +239,35 @@ STEPS = [
 ]
 _STEP_INDEX = {value: i for i, (value, _label) in enumerate(STEPS)}
 
-# Resumen de cada paso (placeholder F0): título largo + una línea de qué se aprenderá.
-_STEP_INTRO = {
-    "s0": ("Introducción", "Por qué importan las protecciones solares en el clima de México y "
-           "el método que seguiremos. Aquí elegirás tu caso (ciudad y orientación)."),
-    "s1": ("Coordenadas solares", "Ubicar el Sol en la bóveda con dos ángulos: azimut (rumbo) "
-           "y elevación (altura)."),
-    "s2": ("Trayectoria solar aparente", "Cómo el Sol traza un arco que cambia con la fecha y "
-           "la latitud: solsticios y equinoccios."),
-    "s3": ("La proyección estereográfica", "Cómo aplanamos la bóveda en una carta plana y "
-           "cómo se lee (círculos = elevación, radios = azimut)."),
-    "s4": ("Leer la carta", "Ubicar el Sol para una fecha y hora; orto y ocaso; cuándo da el "
-           "sol a una fachada según su orientación."),
-    "s5": ("Ángulos de sombra", "HSA y VSA (ángulo de perfil) relativos a la ventana; el "
-           "transportador de Olgyay."),
-    "s6": ("Diseñar un alero", "El alero horizontal y su VSA de corte; cómo la profundidad "
-           "determina el ángulo que sombrea."),
-    "s7": ("Celosía", "Aletas verticales (HSA de corte) y su combinación con el alero: la "
-           "máscara como envolvente."),
-    "s8": ("Evaluar el impacto", "Qué horas y fechas quedan sombreadas o expuestas: verano "
-           "sombreado, invierno asoleado."),
-}
-
 
 def _step_placeholder(value: str):
-    """Panel placeholder de un paso (F0): título, descripción y una nota de 'en construcción'."""
-    title, desc = _STEP_INTRO.get(value, (value, ""))
+    """Panel placeholder de un paso: título y descripción (de content.edu). El contenido
+    interactivo de cada paso se irá rellenando en F4–F6."""
+    title, desc = edu.STEP_CONTENT.get(value, (value, ""))
     return ui.div(
         ui.h3(title),
-        ui.p(desc, class_="lead"),
-        ui.span("Contenido en construcción · F0 (andamiaje de navegación)", class_="step-stub"),
+        ui.markdown(desc),
+        ui.span("Contenido en construcción", class_="step-stub"),
+        class_="step-pane",
+    )
+
+
+def _step1_coordenadas():
+    """Paso 1 (spike F3): intro + **ecuación viva** de la elevación con MathJax. La figura
+    interactiva se añade en F4. Demuestra el re-tipografiado reactivo (output_ui + shiny:value)."""
+    title, desc = edu.STEP_CONTENT["s1"]
+    return ui.div(
+        ui.h3(title),
+        ui.markdown(desc),
+        ui.card(
+            ui.card_header("Elevación del Sol (valores en vivo)"),
+            ui.markdown(
+                "La **elevación** α sale de la latitud φ, la **declinación** δ (depende de la "
+                "fecha) y el **ángulo horario** H (depende de la hora). Mueve los controles del "
+                "panel y observa cómo cambia:"),
+            ui.output_ui("eq_elevacion"),
+        ),
+        ui.span("Spike F3: ecuación viva (MathJax) · la figura llega en F4", class_="step-stub"),
         class_="step-pane",
     )
 
@@ -382,12 +382,44 @@ _charts = ui.div(
 
 
 def _panel_content(value: str):
-    """Contenido de un paso: placeholder (s0–s8) o las cartas del Taller libre (s9)."""
-    return _charts if value == "s9" else _step_placeholder(value)
+    """Contenido de un paso: cartas del Taller (s9), paso 1 con ecuación viva, o placeholder."""
+    if value == "s9":
+        return _charts
+    if value == "s1":
+        return _step1_coordenadas()
+    return _step_placeholder(value)
 
+
+# ── MathJax: ecuaciones tipográficas con valores vivos ───────────────────────────────
+# 1) Config (antes de cargar MathJax). 2) Carga desde CDN (la ve el navegador del alumno;
+# DESIGN.md ya preveía esta vía). 3) Re-tipografiado reactivo: cuando un output de Shiny
+# cambia su valor (la ecuación viva es un output_ui), re-tipografiamos solo ese elemento.
+# El setTimeout(…,0) difiere al siguiente tick para que el DOM ya tenga el contenido nuevo;
+# el guard evita correr antes de que MathJax cargue (el typeset inicial lo hace su startup).
+_MATHJAX_HEAD = ui.head_content(
+    ui.tags.script(
+        "window.MathJax = {"
+        " tex: { displayMath: [['\\\\[','\\\\]']], inlineMath: [['\\\\(','\\\\)']] },"
+        " svg: { fontCache: 'global' },"
+        " options: { skipHtmlTags: ['script','noscript','style','textarea','pre','code'] }"
+        "};"
+    ),
+    ui.tags.script(
+        src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js",
+        id="MathJax-script", **{"async": "async"},
+    ),
+    ui.tags.script(
+        "$(document).on('shiny:value', function(e){"
+        "  if (window.MathJax && window.MathJax.typesetPromise) {"
+        "    setTimeout(function(){ window.MathJax.typesetPromise([e.target]); }, 0);"
+        "  }"
+        "});"
+    ),
+)
 
 app_ui = ui.page_fluid(
     ui.head_content(ui.tags.style(_THEME_CSS), ui.tags.title("Protección solar")),
+    _MATHJAX_HEAD,
     # Cabecera propia (page_fluid no trae navbar): conserva el branding "golden hour".
     ui.div(
         ui.div(
@@ -522,6 +554,15 @@ def server(input, output, session):
         if hour >= 24:
             hour, minute = 23, 59
         return datetime(d.year, d.month, d.day, hour, minute)
+
+    @render.ui
+    def eq_elevacion():
+        """Ecuación viva de la elevación (paso 1). Se re-tipografía sola al cambiar lat/fecha/
+        hora gracias al listener shiny:value de MathJax."""
+        s = sun_at(current_dt(), latitude(), 0.0)
+        latex = edu.elevation_eq_latex(latitude(), s["declination"],
+                                       s["hour_angle"], s["apparent_elevation"])
+        return ui.HTML(f"\\[{latex}\\]")
 
     @reactive.calc
     def _raw():
