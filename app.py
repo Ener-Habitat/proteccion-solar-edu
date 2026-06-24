@@ -16,6 +16,7 @@ from datetime import date, datetime
 from shiny import App, reactive, render, ui
 
 from charts import render_sunpath, render_window_shadow
+from data.cities import CUSTOM, DEFAULT_KEY, city_lat, select_choices
 from solar.geometry import sun_at
 
 # Temixco, Morelos (IER-UNAM) como latitud inicial.
@@ -271,29 +272,43 @@ def _step_placeholder(value: str):
     )
 
 
-# ── Taller libre: la herramienta actual íntegra (sidebar + cartas) ───────────────
-# Antes era el page_sidebar de toda la app; ahora vive como último panel del recorrido.
-_taller_libre = ui.layout_sidebar(
-    ui.sidebar(
+# ── Sidebar compartido: ÚNICA fuente de inputs, persistente en todo el recorrido ──────
+# Vive fuera del navset → sus inputs existen siempre (aunque un grupo esté oculto con
+# panel_conditional, el valor sigue registrado): todos los pasos leen el mismo estado.
+# Los grupos aparecen "cuando se necesitan" según el paso activo (input.steps(); como las
+# claves son s0..s9 de un dígito, el orden lexicográfico equivale al orden de pasos).
+# El afinado fino del gating por paso llega en F4–F6.
+_shared_sidebar = ui.sidebar(
+    # Ubicación y momento: presente desde la Intro (define el caso ancla).
+    ui.accordion(
+        ui.accordion_panel(
+            "Ubicación",
+            ui.input_select("city", "Ciudad (fija la latitud)",
+                            choices=select_choices(), selected=DEFAULT_KEY),
+            ui.input_slider("lat", "Latitud (°)", min=-90, max=90,
+                            value=TEMIXCO_LAT, step=0.05),
+        ),
+        ui.accordion_panel(
+            "Momento",
+            ui.input_slider("fecha", "Fecha", min=date(2026, 1, 1),
+                            max=date(2026, 12, 31), value=date(2026, 6, 21),
+                            time_format="%d %b"),
+            ui.input_slider("hora", "Hora solar", min=0, max=24, value=12, step=0.25),
+        ),
+        id="acc_basic",
+        open=["Ubicación", "Momento"],
+        multiple=True,
+    ),
+    # Ventana + protección: a partir del paso 4 (orientación) / 6 (alero, aletas).
+    ui.panel_conditional(
+        "input.steps() >= 's4'",
         ui.accordion(
             ui.accordion_panel(
-                "Ubicación y momento",
-                ui.input_slider("lat", "Latitud (°)", min=-90, max=90,
-                                value=TEMIXCO_LAT, step=0.05),
-                ui.input_slider("fecha", "Fecha", min=date(2026, 1, 1),
-                                max=date(2026, 12, 31), value=date(2026, 6, 21),
-                                time_format="%d %b"),
-                ui.input_slider("hora", "Hora solar", min=0, max=24, value=12, step=0.25),
-            ),
-            ui.accordion_panel(
-                "Apariencia",
-                ui.input_select("shade_method", "Máscara de sombra",
-                                choices={"practico": "Práctico (99.9999% área)",
-                                         "analitico": "100% analítico (cerrado)",
-                                         "raycast": "100% ray casting"},
-                                selected="practico"),
-                ui.input_checkbox("show_protractor",
-                                  "Transportador (arcos VSA / rectas HSA)", value=False),
+                "Ventana",
+                ui.input_numeric("wall_az", "Orientación (azimut °)",
+                                 value=180, min=0, max=360, step=5),
+                ui.input_numeric("win_h", "Alto (m)", value=1.5, min=0.3, max=3, step=0.1),
+                ui.input_numeric("win_w", "Ancho (m)", value=1.2, min=0.3, max=4, step=0.1),
             ),
             ui.accordion_panel(
                 "Protección solar",
@@ -301,15 +316,6 @@ _taller_libre = ui.layout_sidebar(
                 ui.panel_conditional(
                     "input.show_shading",
                     ui.accordion(
-                        ui.accordion_panel(
-                            "Ventana",
-                            ui.input_numeric("wall_az", "Orientación (azimut °)",
-                                             value=180, min=0, max=360, step=5),
-                            ui.input_numeric("win_h", "Alto (m)", value=1.5,
-                                             min=0.3, max=3, step=0.1),
-                            ui.input_numeric("win_w", "Ancho (m)", value=1.2,
-                                             min=0.3, max=4, step=0.1),
-                        ),
                         ui.accordion_panel(
                             "Alero horizontal",
                             ui.input_numeric("depth", "Profundidad (m)", value=0.6,
@@ -329,39 +335,53 @@ _taller_libre = ui.layout_sidebar(
                                              value=0.0, min=0, max=2, step=0.05),
                         ),
                         id="acc_proteccion",
-                        open=["Ventana", "Alero horizontal"],
+                        open=["Alero horizontal"],
                         multiple=True,
                     ),
                 ),
             ),
-            id="acc_main",
-            # Arranca solo con "Ubicación y momento" abierto; el resto colapsado hacia arriba.
-            open=["Ubicación y momento"],
+            id="acc_diseno",
+            open=["Ventana", "Protección solar"],
             multiple=True,
         ),
-        width=320,
-        # En móvil lo dejamos colapsado (botón/overlay) para que no se apile debajo del
-        # contenido y empuje las cartas hasta el fondo.
-        open={"desktop": "open", "mobile": "closed"},
     ),
-    # Cartas: pestañas en móvil (una a la vez, ocupa el alto útil) que el CSS convierte en
-    # lado-a-lado en escritorio (≥1200px). Un solo juego de outputs → no duplica renders.
-    ui.div(
-        ui.navset_underline(
-            ui.nav_panel("Carta solar",
-                         ui.card(ui.output_plot("sunpath", height="100%"), full_screen=True)),
-            ui.nav_panel("Ventana",
-                         ui.card(ui.output_plot("window_diagram", height="100%"), full_screen=True)),
-            id="charts_tabs",
+    # Apariencia (técnico/avanzado): solo en el Taller libre.
+    ui.panel_conditional(
+        "input.steps() == 's9'",
+        ui.accordion(
+            ui.accordion_panel(
+                "Apariencia",
+                ui.input_select("shade_method", "Máscara de sombra",
+                                choices={"practico": "Práctico (99.9999% área)",
+                                         "analitico": "100% analítico (cerrado)",
+                                         "raycast": "100% ray casting"},
+                                selected="practico"),
+                ui.input_checkbox("show_protractor",
+                                  "Transportador (arcos VSA / rectas HSA)", value=False),
+            ),
         ),
-        id="charts",
     ),
+    width=320,
+    open={"desktop": "open", "mobile": "closed"},
+)
+
+# Cartas: pestañas en móvil (una a la vez) que el CSS convierte en lado-a-lado en ≥1200px.
+# Un solo juego de outputs → no duplica renders. Es el contenido del paso "Taller libre".
+_charts = ui.div(
+    ui.navset_underline(
+        ui.nav_panel("Carta solar",
+                     ui.card(ui.output_plot("sunpath", height="100%"), full_screen=True)),
+        ui.nav_panel("Ventana",
+                     ui.card(ui.output_plot("window_diagram", height="100%"), full_screen=True)),
+        id="charts_tabs",
+    ),
+    id="charts",
 )
 
 
 def _panel_content(value: str):
-    """Contenido de un paso: placeholder (s0–s8) o el Taller libre (s9)."""
-    return _taller_libre if value == "s9" else _step_placeholder(value)
+    """Contenido de un paso: placeholder (s0–s8) o las cartas del Taller libre (s9)."""
+    return _charts if value == "s9" else _step_placeholder(value)
 
 
 app_ui = ui.page_fluid(
@@ -378,21 +398,25 @@ app_ui = ui.page_fluid(
         ),
         class_="app-header",
     ),
-    # Stepper + contenido: navset_pill da la barra de pasos (con resaltado del activo) y, debajo,
-    # el panel del paso. Las píldoras navegan; los botones Anterior/Siguiente avanzan en orden.
-    ui.div(
-        ui.navset_pill(
-            *[ui.nav_panel(label, _panel_content(value), value=value)
-              for value, label in STEPS],
-            id="steps",
+    # Sidebar compartido persistente (estado único) + a su lado el stepper y su contenido.
+    ui.layout_sidebar(
+        _shared_sidebar,
+        # Stepper + contenido: navset_pill da la barra de pasos (resaltado del activo) y, debajo,
+        # el panel del paso. Las píldoras navegan; Anterior/Siguiente avanzan en orden.
+        ui.div(
+            ui.navset_pill(
+                *[ui.nav_panel(label, _panel_content(value), value=value)
+                  for value, label in STEPS],
+                id="steps",
+            ),
+            class_="steps-wrap",
         ),
-        class_="steps-wrap",
-    ),
-    ui.div(
-        ui.input_action_button("nav_prev", "← Anterior",
-                               class_="btn btn-outline-secondary"),
-        ui.input_action_button("nav_next", "Siguiente →", class_="btn btn-primary"),
-        class_="nav-controls",
+        ui.div(
+            ui.input_action_button("nav_prev", "← Anterior",
+                                   class_="btn btn-outline-secondary"),
+            ui.input_action_button("nav_next", "Siguiente →", class_="btn btn-primary"),
+            class_="nav-controls",
+        ),
     ),
     # Metodología (METHODOLOGY_MD) sigue disponible para reintroducir como un paso si hace falta.
     title="Protección solar",
@@ -464,6 +488,23 @@ def server(input, output, session):
     def _go_next():
         idx = min(len(STEPS) - 1, _STEP_INDEX[input.steps()] + 1)
         ui.update_navs("steps", selected=STEPS[idx][0])
+
+    # ── Sincronía ciudad ↔ latitud ───────────────────────────────────────────────
+    # Elegir ciudad fija la latitud; mover el slider a mano cambia a "Personalizado".
+    # La tolerancia (>0.05°) absorbe el "snap" del slider al paso y evita lazos reactivos.
+    @reactive.effect
+    @reactive.event(input.city)
+    def _city_to_lat():
+        lat = city_lat(input.city())
+        if lat is not None:
+            ui.update_slider("lat", value=lat)
+
+    @reactive.effect
+    @reactive.event(input.lat)
+    def _lat_to_custom():
+        lat = city_lat(input.city())
+        if lat is not None and abs(input.lat() - lat) > 0.05:
+            ui.update_select("city", selected=CUSTOM)
 
     @reactive.calc
     def latitude() -> float:
