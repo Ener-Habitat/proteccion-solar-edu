@@ -15,10 +15,18 @@ from datetime import date, datetime
 
 from shiny import App, reactive, render, ui
 
-from charts import render_sunpath, render_window_shadow
+from charts import render_coords, render_sunpath, render_window_shadow
+from charts.sunpath import (
+    LAYER_ANALEMA,
+    LAYER_ANILLOS,
+    LAYER_DIA,
+    LAYER_REFERENCIA,
+    LAYER_RUMBOS,
+    LAYER_SOL,
+)
 from content import edu
 from data.cities import CUSTOM, DEFAULT_KEY, city_lat, select_choices
-from solar.geometry import sun_at
+from solar.geometry import day_events, sun_at
 
 # Temixco, Morelos (IER-UNAM) como latitud inicial.
 TEMIXCO_LAT = 18.85
@@ -252,22 +260,98 @@ def _step_placeholder(value: str):
     )
 
 
+def _step_header(value: str):
+    """Encabezado común de un paso: título + intro en markdown (de content.edu)."""
+    title, desc = edu.STEP_CONTENT[value]
+    return (ui.h3(title), ui.markdown(desc))
+
+
 def _step1_coordenadas():
-    """Paso 1 (spike F3): intro + **ecuación viva** de la elevación con MathJax. La figura
-    interactiva se añade en F4. Demuestra el re-tipografiado reactivo (output_ui + shiny:value)."""
-    title, desc = edu.STEP_CONTENT["s1"]
+    """Paso 1 · Coordenadas: diagrama azimut/elevación (charts.coords) + ecuación viva de α."""
     return ui.div(
-        ui.h3(title),
-        ui.markdown(desc),
-        ui.card(
-            ui.card_header("Elevación del Sol (valores en vivo)"),
-            ui.markdown(
-                "La **elevación** α sale de la latitud φ, la **declinación** δ (depende de la "
-                "fecha) y el **ángulo horario** H (depende de la hora). Mueve los controles del "
-                "panel y observa cómo cambia:"),
-            ui.output_ui("eq_elevacion"),
+        *_step_header("s1"),
+        ui.layout_columns(
+            ui.card(
+                ui.card_header("¿Dónde está el Sol ahora?"),
+                ui.output_plot("chart_coords", height="340px"),
+            ),
+            ui.card(
+                ui.card_header("Elevación del Sol (valores en vivo)"),
+                ui.markdown(
+                    "La **elevación** α sale de la latitud φ, la **declinación** δ (depende de "
+                    "la fecha) y el **ángulo horario** H (depende de la hora). Mueve los "
+                    "controles del panel y observa cómo cambian la figura y la ecuación:"),
+                ui.output_ui("eq_elevacion"),
+            ),
+            col_widths=[7, 5],
         ),
-        ui.span("Spike F3: ecuación viva (MathJax) · la figura llega en F4", class_="step-stub"),
+        class_="step-pane",
+    )
+
+
+def _step2_trayectoria():
+    """Paso 2 · Trayectoria: arco del día sobre la carta + lectura de orto/ocaso/mediodía."""
+    return ui.div(
+        *_step_header("s2"),
+        ui.layout_columns(
+            ui.card(
+                ui.card_header("Trayectoria del día seleccionado"),
+                ui.output_plot("chart_trayectoria", height="460px"),
+            ),
+            ui.card(
+                ui.card_header("Eventos del día"),
+                ui.markdown(
+                    "Cambia la **fecha** y la **latitud** en el panel: el arco se abre o se "
+                    "cierra. Los solsticios y equinoccios (arcos naranjas) lo acotan."),
+                ui.output_ui("readout_eventos"),
+            ),
+            col_widths=[8, 4],
+        ),
+        class_="step-pane",
+    )
+
+
+def _step3_proyeccion():
+    """Paso 3 · Proyección: construye la carta capa por capa (usa el render por capas, F2)."""
+    return ui.div(
+        *_step_header("s3"),
+        ui.input_radio_buttons(
+            "proj_stage", "Construye la carta paso a paso:",
+            choices={
+                "1": "1 · Solo el horizonte (el borde = elevación 0°)",
+                "2": "2 · + Anillos de elevación (10°, 20°, … cenit al centro)",
+                "3": "3 · + Rumbos (azimut: N, E, S, O)",
+                "4": "4 · + Trayectorias del Sol (referencia, día y posición actual)",
+            },
+            selected="1",
+        ),
+        ui.card(
+            ui.card_header("Carta estereográfica en construcción"),
+            ui.output_plot("chart_proyeccion", height="460px"),
+        ),
+        class_="step-pane",
+    )
+
+
+def _step4_leer():
+    """Paso 4 · Leer la carta: carta completa + orientación de fachada + lectura numérica."""
+    return ui.div(
+        *_step_header("s4"),
+        ui.layout_columns(
+            ui.card(
+                ui.card_header("Carta completa y orientación de la ventana"),
+                ui.output_plot("chart_leer", height="460px"),
+            ),
+            ui.card(
+                ui.card_header("Lectura"),
+                ui.markdown(
+                    "Ajusta la **orientación** de la ventana en el panel. La zona gris es el "
+                    "cielo **a espaldas del muro**: cuando el Sol está ahí, **no** ilumina la "
+                    "fachada."),
+                ui.output_ui("readout_leer"),
+            ),
+            col_widths=[8, 4],
+        ),
         class_="step-pane",
     )
 
@@ -381,13 +465,20 @@ _charts = ui.div(
 )
 
 
+_STEP_BUILDERS = {
+    "s1": _step1_coordenadas,
+    "s2": _step2_trayectoria,
+    "s3": _step3_proyeccion,
+    "s4": _step4_leer,
+}
+
+
 def _panel_content(value: str):
-    """Contenido de un paso: cartas del Taller (s9), paso 1 con ecuación viva, o placeholder."""
+    """Contenido de un paso: cartas del Taller (s9), pasos 1–4 ya construidos, o placeholder."""
     if value == "s9":
         return _charts
-    if value == "s1":
-        return _step1_coordenadas()
-    return _step_placeholder(value)
+    builder = _STEP_BUILDERS.get(value)
+    return builder() if builder else _step_placeholder(value)
 
 
 # ── MathJax: ecuaciones tipográficas con valores vivos ───────────────────────────────
@@ -472,6 +563,58 @@ def _placeholder(text: str):
     ax.text(0.5, 0.5, text, ha="center", va="center", fontsize=11, color="#888")
     ax.axis("off")
     return fig
+
+
+# Capas reveladas en cada etapa del paso 3 (construcción progresiva de la carta).
+_PROJ_LAYERS = {
+    "1": frozenset(),                                         # solo el horizonte (base)
+    "2": frozenset({LAYER_ANILLOS}),
+    "3": frozenset({LAYER_ANILLOS, LAYER_RUMBOS}),
+    "4": frozenset({LAYER_ANILLOS, LAYER_RUMBOS, LAYER_REFERENCIA, LAYER_DIA, LAYER_SOL}),
+}
+
+
+def _fmt_hm(hour: float | None) -> str:
+    """Hora decimal → 'HH:MM' (o '—' si no aplica)."""
+    if hour is None:
+        return "—"
+    hh = int(hour)
+    mm = int(round((hour - hh) * 60))
+    if mm == 60:
+        hh, mm = hh + 1, 0
+    return f"{hh:02d}:{mm:02d}"
+
+
+def _eventos_md(ev: dict) -> str:
+    """Markdown con orto/ocaso/mediodía/duración/elevación máxima del día."""
+    if ev.get("polar_night"):
+        return "**Noche polar:** el Sol no sale en esta fecha y latitud."
+    extra = "  · *(Sol siempre sobre el horizonte: día polar)*" if ev.get("polar_day") else ""
+    return (
+        f"- **Orto (salida):** {_fmt_hm(ev['sunrise'])}\n"
+        f"- **Ocaso (puesta):** {_fmt_hm(ev['sunset'])}\n"
+        f"- **Mediodía solar:** {_fmt_hm(ev['solar_noon'])}\n"
+        f"- **Duración del día:** {ev['day_length']:.1f} h{extra}\n"
+        f"- **Elevación máxima:** {ev['max_elevation']:.1f}°\n"
+    )
+
+
+def _leer_md(sun: dict, wall_az: float) -> str:
+    """Markdown con azimut/elevación del Sol y si ilumina la fachada orientada a ``wall_az``."""
+    az, el = sun["azimuth"], sun["apparent_elevation"]
+    diff = abs((az - wall_az + 180.0) % 360.0 - 180.0)   # separación angular [0,180]
+    if el <= 0:
+        estado = "🌙 El Sol está **bajo el horizonte**."
+    elif diff < 90.0:
+        estado = f"☀️ **Sí**, el Sol ilumina la fachada (a {diff:.0f}° de su normal)."
+    else:
+        estado = f"🚫 **No**: el Sol está a espaldas del muro ({diff:.0f}° > 90°)."
+    return (
+        f"- **Azimut del Sol:** {az:.0f}°\n"
+        f"- **Elevación:** {el:.0f}°\n"
+        f"- **Orientación de la fachada:** {wall_az:.0f}°\n\n"
+        f"{estado}"
+    )
 
 
 def _debounce(read, delay: float = 0.25):
@@ -605,6 +748,64 @@ def server(input, output, session):
                                     sun["azimuth"], sun["apparent_elevation"],
                                     ext_left=spec["ext_left"], ext_right=spec["ext_right"],
                                     fin_left=spec["fin_left"], fin_right=spec["fin_right"])
+
+    # ── Pasos 1–4 (F4): cada uno lee el snapshot compartido (lat, instante) ───────────
+    @render.plot
+    def chart_coords():
+        s = snap()
+        if s is None:
+            return _placeholder("…")
+        lat, dt, _spec = s
+        sun = sun_at(dt, lat, 0.0)
+        return render_coords(sun["azimuth"], sun["apparent_elevation"])
+
+    @render.plot
+    def chart_trayectoria():
+        s = snap()
+        if s is None:
+            return _placeholder("…")
+        lat, dt, _spec = s
+        return render_sunpath(lat, current_dt=dt, year=dt.year, show_analemma=False,
+                              layers={LAYER_ANILLOS, LAYER_RUMBOS, LAYER_REFERENCIA,
+                                      LAYER_DIA, LAYER_SOL})
+
+    @render.ui
+    def readout_eventos():
+        s = snap()
+        if s is None:
+            return ui.HTML("")
+        lat, dt, _spec = s
+        return ui.markdown(_eventos_md(day_events(dt.date().isoformat(), lat, 0.0)))
+
+    @render.plot
+    def chart_proyeccion():
+        s = snap()
+        if s is None:
+            return _placeholder("…")
+        lat, dt, _spec = s
+        return render_sunpath(lat, current_dt=dt, year=dt.year, show_analemma=False,
+                              layers=_PROJ_LAYERS.get(input.proj_stage(), frozenset()))
+
+    @render.plot
+    def chart_leer():
+        s = snap()
+        if s is None:
+            return _placeholder("…")
+        lat, dt, _spec = s
+        wall_az = input.wall_az() if input.wall_az() is not None else 180.0
+        return render_sunpath(lat, current_dt=dt, year=dt.year,
+                              layers={LAYER_ANILLOS, LAYER_RUMBOS, LAYER_ANALEMA,
+                                      LAYER_REFERENCIA, LAYER_DIA, LAYER_SOL},
+                              facade_az=float(wall_az))
+
+    @render.ui
+    def readout_leer():
+        s = snap()
+        if s is None:
+            return ui.HTML("")
+        lat, dt, _spec = s
+        wall_az = input.wall_az() if input.wall_az() is not None else 180.0
+        return ui.markdown(_leer_md(sun_at(dt, lat, 0.0), float(wall_az)))
 
 
 app = App(app_ui, server)

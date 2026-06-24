@@ -102,6 +102,7 @@ def render_sunpath(
     shade_coverage: float = 0.999999,
     show_protractor: bool = False,
     layers: frozenset[str] | set[str] | None = None,
+    facade_az: float | None = None,
 ):
     """Construye y devuelve la figura estereográfica de la carta solar.
 
@@ -128,6 +129,9 @@ def render_sunpath(
     ax.set_facecolor(th["bg"])
     ax.set_theta_zero_location("N")
     ax.set_theta_direction(-1)  # azimut horario
+
+    if facade_az is not None:
+        _facade(ax, facade_az, th)
 
     show_protractor = show_protractor and LAYER_TRANSPORTADOR in L
     if show_protractor and shading:
@@ -297,6 +301,20 @@ def _mark_device_angles(ax, wall_az, depth, ww, wh, offset, ext_l, ext_r, fin_l=
         elif depth > 0:                              # sólo alero: HSA por su extensión
             hsa = shd.lateral_cutoff_hsa(ext, depth)
             _hsa_line(ax, wall_az, sign, hsa, f"HSA {hsa:.0f}°\n{lbl}")
+
+
+def _facade(ax, facade_az, th):
+    """Marca la orientación de una fachada (paso 4): un radio en la dirección a la que mira el
+    muro (su normal) y, en gris, el semicírculo "detrás del muro" donde el Sol NO la ilumina
+    (|azimut − orientación| > 90°)."""
+    back = np.radians(np.linspace(facade_az + 90.0, facade_az + 270.0, 120))
+    ax.fill_between(back, 0.0, 1.0, color=th["grid"], alpha=0.30, zorder=0)
+    thl = np.radians(facade_az)
+    ax.plot([thl, thl], [0.0, 1.0], color="#0d7a8a", lw=1.4, ls="--", zorder=2)
+    ax.annotate("fachada\nmira aquí", (thl, 0.62), fontsize=7, color="#0d7a8a",
+                ha="center", va="center", zorder=6,
+                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="#1696a8",
+                          lw=0.5, alpha=0.85))
 
 
 def _plot_current(ax, lat, lon, current_dt):
