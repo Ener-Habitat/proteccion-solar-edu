@@ -275,8 +275,10 @@ def _step_placeholder(value: str):
 # ── Sidebar compartido: ÚNICA fuente de inputs, persistente en todo el recorrido ──────
 # Vive fuera del navset → sus inputs existen siempre (aunque un grupo esté oculto con
 # panel_conditional, el valor sigue registrado): todos los pasos leen el mismo estado.
-# Los grupos aparecen "cuando se necesitan" según el paso activo (input.steps(); como las
-# claves son s0..s9 de un dígito, el orden lexicográfico equivale al orden de pasos).
+# Los grupos aparecen "cuando se necesitan" según el paso activo. Ojo: en la condición JS de
+# panel_conditional el input se accede como PROPIEDAD, sin paréntesis ("input.steps", no
+# "input.steps()"). Como las claves son s0..s9 de un dígito, el orden lexicográfico equivale al
+# orden de pasos.
 # El afinado fino del gating por paso llega en F4–F6.
 _shared_sidebar = ui.sidebar(
     # Ubicación y momento: presente desde la Intro (define el caso ancla).
@@ -301,7 +303,7 @@ _shared_sidebar = ui.sidebar(
     ),
     # Ventana + protección: a partir del paso 4 (orientación) / 6 (alero, aletas).
     ui.panel_conditional(
-        "input.steps() >= 's4'",
+        "input.steps >= 's4'",
         ui.accordion(
             ui.accordion_panel(
                 "Ventana",
@@ -347,7 +349,7 @@ _shared_sidebar = ui.sidebar(
     ),
     # Apariencia (técnico/avanzado): solo en el Taller libre.
     ui.panel_conditional(
-        "input.steps() == 's9'",
+        "input.steps == 's9'",
         ui.accordion(
             ui.accordion_panel(
                 "Apariencia",
