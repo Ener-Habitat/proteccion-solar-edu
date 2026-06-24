@@ -181,9 +181,99 @@ body {{
 /* La carta solar reserva margen amplio alrededor del círculo (layout "tight" con pad en
    charts/sunpath.py) para que ni el título ni N/S/E/O se corten sea cual sea la proporción
    del contenedor (retrato móvil ↔ apaisado de pestañas). */
+
+/* ── Cabecera propia ──────────────────────────────────────────────────────────
+   page_fluid no trae navbar; replicamos el degradado "golden hour" del header. */
+.app-header {{
+  background: radial-gradient(640px 220px at 92% -40%, rgba(245,166,35,.28) 0%, rgba(245,166,35,0) 60%),
+              linear-gradient(120deg, {_INK} 0%, {_SLATE} 100%);
+  box-shadow: 0 2px 18px rgba(29,41,53,.22);
+  position: relative; padding: .6rem 1.1rem; margin-bottom: .25rem;
+}}
+.app-header::after {{
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: linear-gradient(90deg, {_AMBER}, {_BRAND} 60%, rgba(207,122,30,0));
+}}
+
+/* ── Stepper (navset_pill) ──────────────────────────────────────────────────── */
+.steps-wrap {{ padding: .55rem 1.1rem 0; }}
+.steps-wrap .nav-pills {{ gap: .3rem; margin-bottom: .4rem;
+  --bs-nav-pills-border-radius: 999px; }}
+.steps-wrap .nav-pills .nav-link {{
+  font-weight: 600; font-size: .82rem; color: #5a6b7c; border: 1px solid #d3deeb;
+  background: #ffffff; padding: .3rem .8rem; border-radius: 999px;
+  transition: all .15s ease; }}
+.steps-wrap .nav-pills .nav-link:hover {{ border-color: {_BRAND}; color: {_BRAND}; }}
+.steps-wrap .nav-pills .nav-link.active {{
+  background: var(--sun); color: #fff; border-color: transparent;
+  box-shadow: 0 2px 8px -2px rgba(207,122,30,.6); }}
+
+/* ── Contenido de un paso (placeholder F0) ──────────────────────────────────── */
+.step-pane {{ padding: 1.2rem 1.25rem; }}
+.step-pane h3 {{ color: {_INK}; font-weight: 700; }}
+.step-pane .lead {{ color: #4a5b6c; }}
+.step-stub {{ display: inline-block; margin-top: .6rem; padding: .35rem .7rem;
+  border-radius: 8px; background: rgba(245,166,35,.12); color: #94530f;
+  font-size: .8rem; font-weight: 600; }}
+
+/* ── Controles de navegación (Anterior / Siguiente) ─────────────────────────── */
+.nav-controls {{ display: flex; justify-content: space-between; align-items: center;
+  gap: .5rem; padding: .4rem 1.1rem 1rem; }}
 """
 
-app_ui = ui.page_sidebar(
+# Pasos del recorrido educativo (valor interno, etiqueta visible). El último es el Taller libre
+# (la herramienta actual íntegra). En F0 los pasos 0–8 son placeholders; se rellenan en F4–F6.
+STEPS = [
+    ("s0", "Intro"),
+    ("s1", "1 · Coordenadas"),
+    ("s2", "2 · Trayectoria"),
+    ("s3", "3 · Proyección"),
+    ("s4", "4 · Leer la carta"),
+    ("s5", "5 · Ángulos de sombra"),
+    ("s6", "6 · Alero"),
+    ("s7", "7 · Celosía"),
+    ("s8", "8 · Impacto"),
+    ("s9", "★ Taller libre"),
+]
+_STEP_INDEX = {value: i for i, (value, _label) in enumerate(STEPS)}
+
+# Resumen de cada paso (placeholder F0): título largo + una línea de qué se aprenderá.
+_STEP_INTRO = {
+    "s0": ("Introducción", "Por qué importan las protecciones solares en el clima de México y "
+           "el método que seguiremos. Aquí elegirás tu caso (ciudad y orientación)."),
+    "s1": ("Coordenadas solares", "Ubicar el Sol en la bóveda con dos ángulos: azimut (rumbo) "
+           "y elevación (altura)."),
+    "s2": ("Trayectoria solar aparente", "Cómo el Sol traza un arco que cambia con la fecha y "
+           "la latitud: solsticios y equinoccios."),
+    "s3": ("La proyección estereográfica", "Cómo aplanamos la bóveda en una carta plana y "
+           "cómo se lee (círculos = elevación, radios = azimut)."),
+    "s4": ("Leer la carta", "Ubicar el Sol para una fecha y hora; orto y ocaso; cuándo da el "
+           "sol a una fachada según su orientación."),
+    "s5": ("Ángulos de sombra", "HSA y VSA (ángulo de perfil) relativos a la ventana; el "
+           "transportador de Olgyay."),
+    "s6": ("Diseñar un alero", "El alero horizontal y su VSA de corte; cómo la profundidad "
+           "determina el ángulo que sombrea."),
+    "s7": ("Celosía", "Aletas verticales (HSA de corte) y su combinación con el alero: la "
+           "máscara como envolvente."),
+    "s8": ("Evaluar el impacto", "Qué horas y fechas quedan sombreadas o expuestas: verano "
+           "sombreado, invierno asoleado."),
+}
+
+
+def _step_placeholder(value: str):
+    """Panel placeholder de un paso (F0): título, descripción y una nota de 'en construcción'."""
+    title, desc = _STEP_INTRO.get(value, (value, ""))
+    return ui.div(
+        ui.h3(title),
+        ui.p(desc, class_="lead"),
+        ui.span("Contenido en construcción · F0 (andamiaje de navegación)", class_="step-stub"),
+        class_="step-pane",
+    )
+
+
+# ── Taller libre: la herramienta actual íntegra (sidebar + cartas) ───────────────
+# Antes era el page_sidebar de toda la app; ahora vive como último panel del recorrido.
+_taller_libre = ui.layout_sidebar(
     ui.sidebar(
         ui.accordion(
             ui.accordion_panel(
@@ -266,18 +356,46 @@ app_ui = ui.page_sidebar(
         ),
         id="charts",
     ),
-    ui.head_content(ui.tags.style(_THEME_CSS)),
-    # Metodología (METHODOLOGY_MD) quedó fuera al pasar a una sola vista; reintroducir como
-    # ui.page_navbar + nav_panel solo si vuelve a haber ≥2 secciones.
-    title=ui.div(
-        ui.span(class_="sun-dot"),
+)
+
+
+def _panel_content(value: str):
+    """Contenido de un paso: placeholder (s0–s8) o el Taller libre (s9)."""
+    return _taller_libre if value == "s9" else _step_placeholder(value)
+
+
+app_ui = ui.page_fluid(
+    ui.head_content(ui.tags.style(_THEME_CSS), ui.tags.title("Protección solar")),
+    # Cabecera propia (page_fluid no trae navbar): conserva el branding "golden hour".
+    ui.div(
         ui.div(
-            ui.span("Protección solar"),
-            ui.tags.small("Trayectoria solar · diseño de aleros"),
+            ui.span(class_="sun-dot"),
+            ui.div(
+                ui.span("Protección solar"),
+                ui.tags.small("Aprende la carta solar · diseña protecciones · paso a paso"),
+            ),
+            class_="app-title",
         ),
-        class_="app-title",
+        class_="app-header",
     ),
-    window_title="Protección solar",
+    # Stepper + contenido: navset_pill da la barra de pasos (con resaltado del activo) y, debajo,
+    # el panel del paso. Las píldoras navegan; los botones Anterior/Siguiente avanzan en orden.
+    ui.div(
+        ui.navset_pill(
+            *[ui.nav_panel(label, _panel_content(value), value=value)
+              for value, label in STEPS],
+            id="steps",
+        ),
+        class_="steps-wrap",
+    ),
+    ui.div(
+        ui.input_action_button("nav_prev", "← Anterior",
+                               class_="btn btn-outline-secondary"),
+        ui.input_action_button("nav_next", "Siguiente →", class_="btn btn-primary"),
+        class_="nav-controls",
+    ),
+    # Metodología (METHODOLOGY_MD) sigue disponible para reintroducir como un paso si hace falta.
+    title="Protección solar",
 )
 
 
@@ -333,6 +451,20 @@ def _debounce(read, delay: float = 0.25):
 
 
 def server(input, output, session):
+    # ── Navegación del recorrido (Anterior / Siguiente) ──────────────────────────
+    # Las píldoras navegan solas; estos botones mueven ±1 paso desde el activo.
+    @reactive.effect
+    @reactive.event(input.nav_prev)
+    def _go_prev():
+        idx = max(0, _STEP_INDEX[input.steps()] - 1)
+        ui.update_navs("steps", selected=STEPS[idx][0])
+
+    @reactive.effect
+    @reactive.event(input.nav_next)
+    def _go_next():
+        idx = min(len(STEPS) - 1, _STEP_INDEX[input.steps()] + 1)
+        ui.update_navs("steps", selected=STEPS[idx][0])
+
     @reactive.calc
     def latitude() -> float:
         """Latitud validada (clamp a rango físico)."""
