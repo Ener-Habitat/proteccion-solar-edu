@@ -45,6 +45,22 @@ _ELEV_GRID = [10, 20, 30, 40, 50, 60, 70, 80]
 # Días de referencia: 21 de cada mes de jun a dic → 7 arcos de mayor a menor declinación.
 _REF_MONTHS = [6, 7, 8, 9, 10, 11, 12]
 
+# Capas dibujables, para construir la carta "por pasos" (F2). El horizonte (círculo exterior),
+# el fondo y el título son la base: siempre presentes. Cada capa adicional se puede activar/
+# desactivar vía el parámetro ``layers`` de :func:`render_sunpath`.
+LAYER_ANILLOS = "anillos"            # circunferencias de elevación (10°, 20°, …)
+LAYER_RUMBOS = "rumbos"              # radios de azimut + rótulos N/NE/E/…
+LAYER_ANALEMA = "analema"            # analema horario (líneas de igual hora)
+LAYER_REFERENCIA = "referencia"      # 7 arcos de días de referencia (jun–dic)
+LAYER_DIA = "dia"                    # trayectoria del día seleccionado + horas
+LAYER_SOL = "sol"                    # posición actual del Sol
+LAYER_TRANSPORTADOR = "transportador"  # retícula VSA/HSA (Olgyay)
+LAYER_MASCARA = "mascara"            # máscara de sombra de la protección
+ALL_LAYERS = frozenset({
+    LAYER_ANILLOS, LAYER_RUMBOS, LAYER_ANALEMA, LAYER_REFERENCIA,
+    LAYER_DIA, LAYER_SOL, LAYER_TRANSPORTADOR, LAYER_MASCARA,
+})
+
 
 def _elev_to_r(elev):
     """Proyección estereográfica: radio = tan(ángulo_cenital / 2), normalizado (horizonte=1).
@@ -85,6 +101,7 @@ def render_sunpath(
     shade_method: str = "practico",
     shade_coverage: float = 0.999999,
     show_protractor: bool = False,
+    layers: frozenset[str] | set[str] | None = None,
 ):
     """Construye y devuelve la figura estereográfica de la carta solar.
 
@@ -94,7 +111,14 @@ def render_sunpath(
 
     ``shading`` (opcional): dict con ``wall_az``, ``depth``, ``window_h``, ``offset`` para
     superponer la máscara de sombreado del alero (ángulo de corte VSA proyectado).
+
+    ``layers`` (opcional): conjunto de capas a dibujar para construir la carta "por pasos"
+    (ver constantes ``LAYER_*`` / ``ALL_LAYERS``). El horizonte, el fondo y el título son la
+    base y siempre se dibujan. ``None`` (por defecto) = **todas** las capas → comportamiento
+    histórico intacto. Las banderas ``show_analemma``/``mark_sun``/``show_protractor`` siguen
+    actuando *dentro* de su capa (una capa activa más su bandera en ``False`` = no se dibuja).
     """
+    L = ALL_LAYERS if layers is None else frozenset(layers)
     longitude = 0.0  # la longitud se cancela; usamos hora solar media (lon=0)
     selected = current_dt.date().isoformat() if current_dt is not None else None
     th = _THEMES.get(theme, _THEMES["pizarra"])
@@ -105,15 +129,16 @@ def render_sunpath(
     ax.set_theta_zero_location("N")
     ax.set_theta_direction(-1)  # azimut horario
 
+    show_protractor = show_protractor and LAYER_TRANSPORTADOR in L
     if show_protractor and shading:
         _protractor(ax, shading["wall_az"], th)
-    if shading:
+    if shading and LAYER_MASCARA in L:
         _overhang_mask(ax, shading, shade_method, shade_coverage)
     if shading and show_protractor:
         ax.legend(loc="lower left", fontsize=6, framealpha=0.85)
 
     # Analema horario (líneas de igual hora a lo largo del año), punteado.
-    if show_analemma:
+    if show_analemma and LAYER_ANALEMA in L:
         for h in range(4, 21):
             a = geo.hour_analemma(h, latitude, longitude)
             if a["azimuth"].size == 0:
@@ -122,26 +147,33 @@ def render_sunpath(
                     color=th["analemma"], lw=0.8, zorder=2)
 
     # Días de referencia (7 arcos).
-    for m in _REF_MONTHS:
-        t = geo.day_track(f"{year}-{m:02d}-21", latitude, longitude)
-        if t["azimuth"].size == 0:
-            continue
-        theta, r = _break_wrap(t["azimuth"], _elev_to_r(t["elevation"]))
-        ax.plot(np.radians(theta), r, color=th["ref"], lw=1.3, zorder=3)
+    if LAYER_REFERENCIA in L:
+        for m in _REF_MONTHS:
+            t = geo.day_track(f"{year}-{m:02d}-21", latitude, longitude)
+            if t["azimuth"].size == 0:
+                continue
+            theta, r = _break_wrap(t["azimuth"], _elev_to_r(t["elevation"]))
+            ax.plot(np.radians(theta), r, color=th["ref"], lw=1.3, zorder=3)
 
     # Día seleccionado (rojo) con los marcadores de las horas en punto.
-    if selected:
+    if selected and LAYER_DIA in L:
         _selected_day(ax, selected, latitude, longitude)
 
-    if mark_sun and current_dt is not None:
+    if mark_sun and current_dt is not None and LAYER_SOL in L:
         _plot_current(ax, latitude, longitude, current_dt)
 
     ax.set_rlim(0, 1.0)
-    ax.set_rgrids([float(_elev_to_r(e)) for e in _ELEV_GRID],
-                  labels=[f"{e}°" for e in _ELEV_GRID], angle=0, fontsize=6.5)
-    ax.set_thetagrids(np.arange(0, 360, 15),
-                      labels=["N", "", "", "NE", "", "", "E", "", "", "SE", "", "",
-                              "S", "", "", "SO", "", "", "O", "", "", "NO", "", ""])
+    if LAYER_ANILLOS in L:
+        ax.set_rgrids([float(_elev_to_r(e)) for e in _ELEV_GRID],
+                      labels=[f"{e}°" for e in _ELEV_GRID], angle=0, fontsize=6.5)
+    else:
+        ax.set_rgrids([])
+    if LAYER_RUMBOS in L:
+        ax.set_thetagrids(np.arange(0, 360, 15),
+                          labels=["N", "", "", "NE", "", "", "E", "", "", "SE", "", "",
+                                  "S", "", "", "SO", "", "", "O", "", "", "NO", "", ""])
+    else:
+        ax.set_thetagrids([])
     for gl in ax.get_xgridlines() + ax.get_ygridlines():
         gl.set_color(th["grid"])
     ax.spines["polar"].set_color(th["grid"])
