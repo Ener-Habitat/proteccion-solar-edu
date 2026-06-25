@@ -3,7 +3,12 @@
 App web interactiva y educativa para visualizar la **trayectoria solar aparente** en una
 geolocalización y **diseñar protecciones solares de ventanas** (aleros, parteluces, celosías).
 
-- **Público:** ingeniería / investigación (precisión + algoritmos validados + exportar datos).
+> **Rediseño educativo (rama `rediseno-educativo`):** la app pasó a un **recorrido paso a paso**
+> (Intro → 8 pasos → Taller libre) enfocado a **estudiantes de licenciatura de arquitectura e
+> ingeniería en México**. Ver [`PLAN.md`](PLAN.md) para el flujo, las decisiones y las fases.
+
+- **Público:** estudiantes de licenciatura (recorrido guiado) + ingeniería/investigación
+  (Taller libre: precisión, algoritmos validados, métodos de máscara).
 - **Stack:** Shiny for Python → `shinylive export` → sitio estático en **GitHub Pages**,
   100% en navegador vía Pyodide/WASM, **sin servidor**. (Verificado por spike, 2026-06-19.)
 

@@ -244,6 +244,30 @@ body {{
 /* ── Controles de navegación (Anterior / Siguiente) ─────────────────────────── */
 .nav-controls {{ display: flex; justify-content: space-between; align-items: center;
   gap: .5rem; padding: .4rem 1.1rem 1rem; }}
+.nav-controls .btn {{ min-height: 40px; }}             /* área táctil mínima */
+.step-progress {{ font-size: .8rem; font-weight: 600; color: #66788a;
+  white-space: nowrap; }}
+
+/* ── Ícono de ayuda (?) con tooltip ─────────────────────────────────────────── */
+.help-ico {{ display: inline-flex; align-items: center; justify-content: center;
+  width: 15px; height: 15px; margin-left: .35rem; border-radius: 50%;
+  background: {_BRAND}; color: #fff; font-size: .68rem; font-weight: 700;
+  cursor: help; vertical-align: middle; }}
+
+/* ── Botón Restablecer ──────────────────────────────────────────────────────── */
+.reset-btn {{ width: 100%; margin-top: .6rem; }}
+
+/* ── Accesibilidad: foco visible y áreas táctiles ───────────────────────────── */
+.steps-wrap .nav-pills .nav-link {{ min-height: 36px; display: inline-flex;
+  align-items: center; }}
+:focus-visible {{ outline: 3px solid rgba(245,166,35,.55); outline-offset: 2px; }}
+
+/* ── Móvil: navegación apilada legible ──────────────────────────────────────── */
+@media (max-width: 575px) {{
+  .nav-controls {{ flex-wrap: wrap; }}
+  .step-progress {{ order: 3; width: 100%; text-align: center; }}
+  .step-pane {{ padding: .9rem .8rem; }}
+}}
 """
 
 # Pasos del recorrido educativo (valor interno, etiqueta visible). El último es el Taller libre
@@ -371,6 +395,11 @@ def _step4_leer():
     )
 
 
+def _help(text: str, tip: str):
+    """Etiqueta de un control con un ícono de ayuda (?) y su tooltip."""
+    return ui.span(text, ui.tooltip(ui.span("?", class_="help-ico"), tip))
+
+
 # ── Sidebar compartido: ÚNICA fuente de inputs, persistente en todo el recorrido ──────
 # Vive fuera del navset → sus inputs existen siempre (aunque un grupo esté oculto con
 # panel_conditional, el valor sigue registrado): todos los pasos leen el mismo estado.
@@ -406,10 +435,16 @@ _shared_sidebar = ui.sidebar(
         ui.accordion(
             ui.accordion_panel(
                 "Ventana",
-                ui.input_numeric("wall_az", "Orientación (azimut °)",
-                                 value=180, min=0, max=360, step=5),
-                ui.input_numeric("win_h", "Alto (m)", value=1.5, min=0.3, max=3, step=0.1),
-                ui.input_numeric("win_w", "Ancho (m)", value=1.2, min=0.3, max=4, step=0.1),
+                ui.input_numeric(
+                    "wall_az",
+                    _help("Orientación (azimut °)",
+                          "Rumbo hacia el que mira la ventana, en grados desde el Norte "
+                          "(Sur = 180°, Oeste = 270°)."),
+                    value=180, min=0, max=360, step=5),
+                ui.input_numeric("win_h", _help("Alto (m)", "Alto del hueco de la ventana."),
+                                 value=1.5, min=0.3, max=3, step=0.1),
+                ui.input_numeric("win_w", _help("Ancho (m)", "Ancho del hueco de la ventana."),
+                                 value=1.2, min=0.3, max=4, step=0.1),
             ),
             id="acc_ventana", open=["Ventana"],
         ),
@@ -420,13 +455,28 @@ _shared_sidebar = ui.sidebar(
         ui.accordion(
             ui.accordion_panel(
                 "Alero horizontal",
-                ui.input_numeric("depth", "Profundidad (m)", value=0.6, min=0, max=3, step=0.05),
-                ui.input_numeric("ext_left", "Extensión · izquierda (m)",
-                                 value=0.0, min=0, max=2, step=0.1),
-                ui.input_numeric("ext_right", "Extensión · derecha (m)",
-                                 value=0.0, min=0, max=2, step=0.1),
-                ui.input_numeric("offset", "Separación sobre el dintel (m)",
-                                 value=0.0, min=0, max=1.5, step=0.05),
+                ui.input_numeric(
+                    "depth",
+                    _help("Profundidad (m)",
+                          "Cuánto sobresale el alero de la fachada. Más profundo → corta sol "
+                          "más bajo (VSA de corte menor)."),
+                    value=0.6, min=0, max=3, step=0.05),
+                ui.input_numeric(
+                    "ext_left",
+                    _help("Extensión · izquierda (m)",
+                          "Cuánto se prolonga el alero más allá del borde de la ventana; "
+                          "cierra la sombra cuando el Sol llega de costado."),
+                    value=0.0, min=0, max=2, step=0.1),
+                ui.input_numeric(
+                    "ext_right",
+                    _help("Extensión · derecha (m)",
+                          "Prolongación del alero por el lado derecho (ver extensión izquierda)."),
+                    value=0.0, min=0, max=2, step=0.1),
+                ui.input_numeric(
+                    "offset",
+                    _help("Separación sobre el dintel (m)",
+                          "Distancia entre el dintel (borde superior de la ventana) y el alero."),
+                    value=0.0, min=0, max=1.5, step=0.05),
             ),
             id="acc_alero", open=["Alero horizontal"],
         ),
@@ -437,10 +487,17 @@ _shared_sidebar = ui.sidebar(
         ui.accordion(
             ui.accordion_panel(
                 "Aletas verticales (parasoles)",
-                ui.input_numeric("fin_left", "Aleta izquierda · profundidad (m)",
-                                 value=0.0, min=0, max=2, step=0.05),
-                ui.input_numeric("fin_right", "Aleta derecha · profundidad (m)",
-                                 value=0.0, min=0, max=2, step=0.05),
+                ui.input_numeric(
+                    "fin_left",
+                    _help("Aleta izquierda · profundidad (m)",
+                          "Profundidad de la aleta vertical en ese lado; sombrea cuando el Sol "
+                          "está muy de costado (HSA alto)."),
+                    value=0.0, min=0, max=2, step=0.05),
+                ui.input_numeric(
+                    "fin_right",
+                    _help("Aleta derecha · profundidad (m)",
+                          "Profundidad de la aleta vertical derecha (ver aleta izquierda)."),
+                    value=0.0, min=0, max=2, step=0.05),
             ),
             id="acc_aletas", open=["Aletas verticales (parasoles)"],
         ),
@@ -462,6 +519,8 @@ _shared_sidebar = ui.sidebar(
             ),
         ),
     ),
+    ui.input_action_button("reset", "↺ Restablecer valores",
+                           class_="btn btn-outline-secondary btn-sm reset-btn"),
     width=320,
     open={"desktop": "open", "mobile": "closed"},
 )
@@ -636,6 +695,7 @@ app_ui = ui.page_fluid(
         ui.div(
             ui.input_action_button("nav_prev", "← Anterior",
                                    class_="btn btn-outline-secondary"),
+            ui.output_ui("step_progress", inline=True),
             ui.input_action_button("nav_next", "Siguiente →", class_="btn btn-primary"),
             class_="nav-controls",
         ),
@@ -781,6 +841,37 @@ def server(input, output, session):
     def _go_next():
         idx = min(len(STEPS) - 1, _STEP_INDEX[input.steps()] + 1)
         ui.update_navs("steps", selected=STEPS[idx][0])
+
+    @reactive.effect
+    def _nav_ends():
+        """Deshabilita Anterior en el primer paso y Siguiente en el último."""
+        idx = _STEP_INDEX[input.steps()]
+        ui.update_action_button("nav_prev", disabled=idx == 0)
+        ui.update_action_button("nav_next", disabled=idx == len(STEPS) - 1)
+
+    @render.ui
+    def step_progress():
+        idx = _STEP_INDEX[input.steps()]
+        return ui.span(f"Paso {idx + 1} de {len(STEPS)}", class_="step-progress")
+
+    @reactive.effect
+    @reactive.event(input.reset)
+    def _reset():
+        """Restablece todos los controles a sus valores por defecto."""
+        ui.update_select("city", selected=DEFAULT_KEY)
+        ui.update_slider("lat", value=TEMIXCO_LAT)
+        ui.update_slider("fecha", value=date(2026, 6, 21))
+        ui.update_slider("hora", value=12)
+        ui.update_numeric("wall_az", value=180)
+        ui.update_numeric("win_h", value=1.5)
+        ui.update_numeric("win_w", value=1.2)
+        ui.update_numeric("depth", value=0.6)
+        for k in ("ext_left", "ext_right", "offset", "fin_left", "fin_right"):
+            ui.update_numeric(k, value=0.0)
+        ui.update_checkbox("show_shading", value=True)
+        ui.update_select("shade_method", selected="practico")
+        ui.update_checkbox("show_protractor", value=False)
+        ui.update_radio_buttons("proj_stage", selected="1")
 
     # ── Sincronía ciudad ↔ latitud ───────────────────────────────────────────────
     # Elegir ciudad fija la latitud; mover el slider a mano cambia a "Personalizado".

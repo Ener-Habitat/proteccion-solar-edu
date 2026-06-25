@@ -1,22 +1,42 @@
 # sun-protections
 
-App web **interactiva** para visualizar la **trayectoria solar aparente** y **diseñar
-protecciones solares de ventanas** (alero horizontal con extensiones laterales).
+App web **educativa e interactiva** que enseña, **paso a paso**, a leer la **carta de
+trayectoria solar estereográfica** y a **diseñar protecciones solares de ventanas** (alero,
+extensiones, aletas) y evaluar su **impacto** estacional. Pensada para estudiantes de
+**licenciatura de arquitectura e ingeniería en México**.
 
 Corre **100 % en el navegador** vía [Shinylive](https://shiny.posit.co/py/docs/shinylive.html)
 (Shiny for Python compilado a WebAssembly con Pyodide). Se publica como sitio **estático** en
 GitHub Pages: **sin servidor**.
 
-## Qué hace
+## El recorrido (paso a paso)
+
+Flujo guiado (botones *Anterior / Siguiente* + barra de pasos) con un **caso ancla** que el
+alumno elige en la Intro (ciudad mexicana → latitud, + orientación de la ventana) y que se
+arrastra por todos los pasos:
+
+1. **Coordenadas** — azimut y elevación; ecuación viva de α (MathJax).
+2. **Trayectoria** — arco del día según fecha/latitud; orto, ocaso, mediodía.
+3. **Proyección** — la carta estereográfica construida **capa por capa**.
+4. **Leer la carta** — ubicar el Sol; cuándo da el sol a una fachada según su orientación.
+5. **Ángulos de sombra** — HSA y VSA; el transportador de Olgyay.
+6. **Alero** — VSA de corte = `arctan((H+sep)/prof)`; máscara y sección de ventana.
+7. **Celosía** — aletas verticales (HSA de corte) y la máscara compuesta.
+8. **Impacto** — mapa **fecha × hora** (sin sol / expuesta / sombreada): *verano sombreado,
+   invierno asoleado*.
+9. **★ Taller libre** — la herramienta completa para explorar sin guías.
+
+## Qué hace (componentes)
 
 - **Carta de trayectoria solar estereográfica**: solsticios/equinoccios + 7 arcos de
   referencia, analema horario, día seleccionado en rojo con marcadores de hora y posición
   del Sol. Depende solo de **latitud + fecha + hora solar** (la longitud no afecta la
-  trayectoria aparente).
-- **Diseño de protección (alero)**: máscara de sombra total real proyectada sobre la carta,
-  con los ángulos de corte **VSA** (profundidad) y **HSA** laterales (extensiones).
+  trayectoria aparente). Render **por capas** para construirla progresivamente.
+- **Diseño de protección (celosía)**: máscara de sombra total real proyectada sobre la carta,
+  con los ángulos de corte **VSA** (profundidad) y **HSA** laterales (extensiones/aletas).
 - **Esquema de ventana** en proyección ortográfica alineada (planta · sección · alzado) con
   la sombra real a la hora elegida y las cotas/ángulos relacionados.
+- **Mapa de impacto** fecha × hora del sol directo en la ventana a lo largo del año.
 
 ## Precisión
 
@@ -53,38 +73,34 @@ uv run python -m http.server --directory _site --bind localhost 8008
 ## Estructura
 
 ```
-app.py              UI Shiny (orquesta; no calcula)
+app.py              UI Shiny: recorrido (pasos) + Taller libre (orquesta; no calcula)
 solar/
   position.py       posición solar NOAA/Meeus (numpy puro)
   geometry.py       trayectorias, analema, eventos del día (hora solar por longitud)
   shading.py        geometría de sombreado (VSA, HSA, fracción, malla)
 charts/
-  sunpath.py        carta estereográfica
+  sunpath.py        carta estereográfica (render por capas; transportador; máscara; fachada)
+  coords.py         diagrama de coordenadas (azimut en planta · elevación en perfil)
   window.py         esquema de ventana (planta · sección · alzado)
+  impact.py         mapa de impacto fecha × hora + balance estacional
+content/
+  edu.py            textos por paso + ecuaciones vivas (LaTeX para MathJax)
+data/
+  cities.py         presets de ciudades mexicanas (latitud visible en la etiqueta)
 tests/              validación (incl. contra pvlib)
 ```
 
 ## Próximos desarrollos
 
-Interfaz ya **pulida y responsiva** (sidebar, tema alineado a la paleta de las cartas,
-cartas en pestañas en móvil ↔ lado a lado en escritorio, pantalla completa por carta).
+El recorrido educativo y la herramienta están completos (ver [`PLAN.md`](PLAN.md)). Ya
+incorporados: presets de ciudad con latitud visible, lectura numérica por paso, ecuaciones
+vivas (MathJax), botón **Reset**, **tooltips** de ayuda y pulido responsivo/accesible.
+
 Pendientes, por prioridad:
-
-**Practicidad**
-- **Presets de ciudad** (Temixco, Mérida, CDMX, …) que fijen la latitud; opción
-  "personalizado" para liberar el slider.
-- **Panel de lectura numérica**: azimut, elevación (aparente/geométrica), orto/ocaso y
-  VSA/HSA actuales junto a la carta.
-- **Readout de la hora solar** en formato `HH:MM` junto al slider 0–24.
-- **Agrupar lo técnico en "Avanzado"** (método de máscara de sombra, transportador) en un
-  panel colapsado; por defecto "Práctico".
-
-**Pulido fino**
-- Botón **Reset** a valores por defecto.
-- **Tooltips de ayuda** (`?`) en entradas no obvias (VSA/HSA, separación, extensiones).
 - **Estado en la URL** para compartir una configuración (evaluar viabilidad en Shinylive).
-- Revisar **tamaños de fuente de las cartas** en móvil y contraste/accesibilidad (foco
-  visible, áreas táctiles mínimas).
+- **Impacto cuantitativo** con irradiancia (pvlib, cielo despejado) — fase opcional, añade
+  dependencias de runtime.
+- **Exportar** figura/CSV del caso y del mapa de impacto.
 
 ## Despliegue
 
