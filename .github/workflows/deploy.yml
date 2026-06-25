@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir -p build
           cp app.py requirements.txt build/
-          cp -r solar charts build/
+          cp -r solar charts content data build/
           uv run shinylive export build _site
 
       - name: Subir artefacto de Pages
