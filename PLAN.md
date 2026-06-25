@@ -156,22 +156,24 @@ los controles **aparecen cuando se necesitan** y persisten. Resumen de cada paso
 
 ## 7. Plan de implementación (incremental, cada fase deja la app funcionando)
 
-- [ ] **F0 · Andamiaje de navegación.** Stepper + navset_hidden + Anterior/Siguiente con
-      paneles *placeholder*; Taller libre = app actual movida al último panel. *Entregable: se
-      navega entre pasos vacíos y el Taller libre funciona igual que hoy.*
-- [ ] **F1 · Estado compartido + presets.** Inputs comunes a nivel server; `data/cities.py`.
-- [ ] **F2 · Render por capas** en `charts/sunpath.py` (+ verificar Taller libre intacto).
-- [ ] **F3 · Contenido + ecuaciones vivas.** `content/edu.py`; **spike de MathJax** y decisión
-      MathJax vs. fallback.
-- [ ] **F4 · Pasos 1–4** (coordenadas, trayectoria, proyección, leer la carta) con sus figuras
-      y textos. Incluye `charts/coords.py`.
-- [ ] **F5 · Pasos 5–7** (ángulos, alero, celosía): transportador y máscaras conectadas a los
-      controles, reusando `charts/window.py`.
-- [ ] **F6 · Paso 8 · Impacto.** `charts/impact.py` + helpers/tests.
-- [ ] **F7 · Pulido**: responsive, accesibilidad (foco, contraste, áreas táctiles), textos,
-      tooltips `?`, Reset; actualizar README/DESIGN.
-- [ ] **F8 · Verificación**: `uv run pytest` verde; `shinylive export` y prueba del sitio
-      estático local antes de tocar `main`.
+- [x] **F0 · Andamiaje de navegación.** Stepper (navset_pill) + Anterior/Siguiente; Taller
+      libre = app actual como último panel.
+- [x] **F1 · Estado compartido + presets.** Sidebar persistente (estado único); `data/cities.py`
+      con latitud visible y sincronía ciudad↔latitud.
+- [x] **F2 · Render por capas** en `charts/sunpath.py` (retrocompatible; Taller libre intacto).
+- [x] **F3 · Contenido + ecuaciones vivas.** `content/edu.py` + MathJax con re-typeset reactivo
+      (**verificado en el navegador** — sin fallback).
+- [x] **F4 · Pasos 1–4** (coordenadas, trayectoria, proyección, leer la carta). Incluye
+      `charts/coords.py` y el param `facade_az`.
+- [x] **F5 · Pasos 5–7** (ángulos, alero, celosía): transportador y máscaras; reusa
+      `charts/window.py`. Gating fino del sidebar por paso.
+- [x] **F6 · Paso 8 · Impacto.** `charts/impact.py` (mapa fecha×hora + balance estacional).
+- [x] **F7 · Pulido**: tooltips `?`, Reset, navegación con extremos deshabilitados + progreso,
+      foco visible/áreas táctiles/móvil; README/DESIGN actualizados.
+- [x] **Alzado desde el exterior** (`charts/window.py`): reflejo horizontal, rótulos y
+      extensiones/aletas intercambiados; física intacta.
+- [x] **F8 · Verificación**: `uv run pytest` (95 verdes) + `shinylive export` y prueba del sitio
+      estático local (index/app.json/pyodide OK). *Pendiente: merge a `main`.*
 
 ## 8. Riesgos y mitigaciones
 
