@@ -8,6 +8,7 @@ UI en Shiny for Python. Orquesta el núcleo solar (numpy puro) y el renderizado 
 from __future__ import annotations
 
 import base64
+import math
 import os
 import re
 import time
@@ -20,13 +21,21 @@ from charts.sunpath import (
     LAYER_ANALEMA,
     LAYER_ANILLOS,
     LAYER_DIA,
+    LAYER_MASCARA,
     LAYER_REFERENCIA,
     LAYER_RUMBOS,
     LAYER_SOL,
+    LAYER_TRANSPORTADOR,
 )
 from content import edu
 from data.cities import CUSTOM, DEFAULT_KEY, city_lat, select_choices
 from solar.geometry import day_events, sun_at
+from solar.shading import (
+    fin_full_shade_hsa,
+    overhang_full_shade_vsa,
+    vertical_shadow_angle,
+    wall_solar_azimuth,
+)
 
 # Temixco, Morelos (IER-UNAM) como latitud inicial.
 TEMIXCO_LAT = 18.85
@@ -385,7 +394,7 @@ _shared_sidebar = ui.sidebar(
         open=["Ubicación", "Momento"],
         multiple=True,
     ),
-    # Ventana + protección: a partir del paso 4 (orientación) / 6 (alero, aletas).
+    # Ventana: a partir del paso 4 (orientación de la fachada).
     ui.panel_conditional(
         "input.steps >= 's4'",
         ui.accordion(
@@ -396,47 +405,47 @@ _shared_sidebar = ui.sidebar(
                 ui.input_numeric("win_h", "Alto (m)", value=1.5, min=0.3, max=3, step=0.1),
                 ui.input_numeric("win_w", "Ancho (m)", value=1.2, min=0.3, max=4, step=0.1),
             ),
-            ui.accordion_panel(
-                "Protección solar",
-                ui.input_checkbox("show_shading", "Protección solar (celosía)", value=True),
-                ui.panel_conditional(
-                    "input.show_shading",
-                    ui.accordion(
-                        ui.accordion_panel(
-                            "Alero horizontal",
-                            ui.input_numeric("depth", "Profundidad (m)", value=0.6,
-                                             min=0, max=3, step=0.05),
-                            ui.input_numeric("ext_left", "Extensión · izquierda (m)",
-                                             value=0.0, min=0, max=2, step=0.1),
-                            ui.input_numeric("ext_right", "Extensión · derecha (m)",
-                                             value=0.0, min=0, max=2, step=0.1),
-                            ui.input_numeric("offset", "Separación sobre el dintel (m)",
-                                             value=0.0, min=0, max=1.5, step=0.05),
-                        ),
-                        ui.accordion_panel(
-                            "Aletas verticales (parasoles)",
-                            ui.input_numeric("fin_left", "Aleta izquierda · profundidad (m)",
-                                             value=0.0, min=0, max=2, step=0.05),
-                            ui.input_numeric("fin_right", "Aleta derecha · profundidad (m)",
-                                             value=0.0, min=0, max=2, step=0.05),
-                        ),
-                        id="acc_proteccion",
-                        open=["Alero horizontal"],
-                        multiple=True,
-                    ),
-                ),
-            ),
-            id="acc_diseno",
-            open=["Ventana", "Protección solar"],
-            multiple=True,
+            id="acc_ventana", open=["Ventana"],
         ),
     ),
-    # Apariencia (técnico/avanzado): solo en el Taller libre.
+    # Alero horizontal: a partir del paso 6.
+    ui.panel_conditional(
+        "input.steps >= 's6'",
+        ui.accordion(
+            ui.accordion_panel(
+                "Alero horizontal",
+                ui.input_numeric("depth", "Profundidad (m)", value=0.6, min=0, max=3, step=0.05),
+                ui.input_numeric("ext_left", "Extensión · izquierda (m)",
+                                 value=0.0, min=0, max=2, step=0.1),
+                ui.input_numeric("ext_right", "Extensión · derecha (m)",
+                                 value=0.0, min=0, max=2, step=0.1),
+                ui.input_numeric("offset", "Separación sobre el dintel (m)",
+                                 value=0.0, min=0, max=1.5, step=0.05),
+            ),
+            id="acc_alero", open=["Alero horizontal"],
+        ),
+    ),
+    # Aletas verticales (parasoles): a partir del paso 7.
+    ui.panel_conditional(
+        "input.steps >= 's7'",
+        ui.accordion(
+            ui.accordion_panel(
+                "Aletas verticales (parasoles)",
+                ui.input_numeric("fin_left", "Aleta izquierda · profundidad (m)",
+                                 value=0.0, min=0, max=2, step=0.05),
+                ui.input_numeric("fin_right", "Aleta derecha · profundidad (m)",
+                                 value=0.0, min=0, max=2, step=0.05),
+            ),
+            id="acc_aletas", open=["Aletas verticales (parasoles)"],
+        ),
+    ),
+    # Apariencia (técnico/avanzado) + interruptor de protección: solo en el Taller libre.
     ui.panel_conditional(
         "input.steps == 's9'",
         ui.accordion(
             ui.accordion_panel(
                 "Apariencia",
+                ui.input_checkbox("show_shading", "Protección solar (celosía)", value=True),
                 ui.input_select("shade_method", "Máscara de sombra",
                                 choices={"practico": "Práctico (99.9999% área)",
                                          "analitico": "100% analítico (cerrado)",
@@ -465,11 +474,76 @@ _charts = ui.div(
 )
 
 
+def _step5_angulos():
+    """Paso 5 · Ángulos de sombra: carta con transportador + lectura HSA/VSA del Sol actual."""
+    return ui.div(
+        *_step_header("s5"),
+        ui.layout_columns(
+            ui.card(
+                ui.card_header("Transportador de ángulos de sombra (Olgyay)"),
+                ui.output_plot("chart_angulos", height="460px"),
+            ),
+            ui.card(
+                ui.card_header("HSA y VSA del Sol ahora"),
+                ui.markdown(
+                    "El **HSA** (γ) mide cuánto se desvía el Sol de la normal de la ventana en "
+                    "horizontal; el **VSA** (ángulo de perfil) hace lo propio en vertical:"),
+                ui.output_ui("readout_angulos"),
+            ),
+            col_widths=[8, 4],
+        ),
+        class_="step-pane",
+    )
+
+
+def _step6_alero():
+    """Paso 6 · Alero: máscara del alero en la carta + sección de ventana + VSA de corte."""
+    return ui.div(
+        *_step_header("s6"),
+        ui.layout_columns(
+            ui.card(
+                ui.card_header("Máscara de sombra del alero"),
+                ui.output_plot("chart_alero", height="430px"),
+            ),
+            ui.card(
+                ui.card_header("La ventana y su sombra"),
+                ui.output_plot("window_alero", height="280px"),
+                ui.output_ui("eq_alero"),
+            ),
+            col_widths=[6, 6],
+        ),
+        class_="step-pane",
+    )
+
+
+def _step7_celosia():
+    """Paso 7 · Celosía: alero + aletas; máscara compuesta + HSA de corte de las aletas."""
+    return ui.div(
+        *_step_header("s7"),
+        ui.layout_columns(
+            ui.card(
+                ui.card_header("Máscara compuesta (alero + aletas)"),
+                ui.output_plot("chart_celosia", height="430px"),
+            ),
+            ui.card(
+                ui.card_header("La ventana y su sombra"),
+                ui.output_plot("window_celosia", height="280px"),
+                ui.output_ui("readout_celosia"),
+            ),
+            col_widths=[6, 6],
+        ),
+        class_="step-pane",
+    )
+
+
 _STEP_BUILDERS = {
     "s1": _step1_coordenadas,
     "s2": _step2_trayectoria,
     "s3": _step3_proyeccion,
     "s4": _step4_leer,
+    "s5": _step5_angulos,
+    "s6": _step6_alero,
+    "s7": _step7_celosia,
 }
 
 
@@ -707,24 +781,31 @@ def server(input, output, session):
                                        s["hour_angle"], s["apparent_elevation"])
         return ui.HTML(f"\\[{latex}\\]")
 
-    @reactive.calc
-    def _raw():
-        """Todos los parámetros que disparan recálculo (lat, instante, alero)."""
+    def _spec():
+        """Dict de la protección a partir de los inputs (siempre; ignora show_shading)."""
         def n(value, default):  # los input_numeric devuelven None si se vacían
             return default if value is None else float(value)
 
-        spec = None
-        if input.show_shading():
-            spec = {"wall_az": n(input.wall_az(), 180.0), "depth": n(input.depth(), 0.6),
-                    "window_h": n(input.win_h(), 1.5), "window_w": n(input.win_w(), 1.2),
-                    "ext_left": n(input.ext_left(), 0.0), "ext_right": n(input.ext_right(), 0.0),
-                    "offset": n(input.offset(), 0.0),
-                    "fin_left": n(input.fin_left(), 0.0), "fin_right": n(input.fin_right(), 0.0)}
-        return (latitude(), current_dt(), spec)
+        return {"wall_az": n(input.wall_az(), 180.0), "depth": n(input.depth(), 0.6),
+                "window_h": n(input.win_h(), 1.5), "window_w": n(input.win_w(), 1.2),
+                "ext_left": n(input.ext_left(), 0.0), "ext_right": n(input.ext_right(), 0.0),
+                "offset": n(input.offset(), 0.0),
+                "fin_left": n(input.fin_left(), 0.0), "fin_right": n(input.fin_right(), 0.0)}
 
-    # Un solo snapshot "debounced": todo se recalcula al SOLTAR (tras una breve pausa),
-    # sin avalancha mientras arrastras. Carta y esquema de ventana usan el mismo snapshot.
+    @reactive.calc
+    def _raw():
+        """Snapshot del Taller: spec sólo si la protección está activada (show_shading)."""
+        return (latitude(), current_dt(), _spec() if input.show_shading() else None)
+
+    @reactive.calc
+    def _raw_design():
+        """Snapshot de los pasos de diseño (6–8): la protección SIEMPRE presente."""
+        return (latitude(), current_dt(), _spec())
+
+    # Snapshots "debounced": se recalcula al SOLTAR (tras una breve pausa), sin avalancha al
+    # arrastrar. ``snap`` lo usa el Taller; ``snap_design`` los pasos de diseño.
     snap = _debounce(_raw, 0.3)
+    snap_design = _debounce(_raw_design, 0.3)
 
     @render.plot
     def sunpath():
@@ -806,6 +887,118 @@ def server(input, output, session):
         lat, dt, _spec = s
         wall_az = input.wall_az() if input.wall_az() is not None else 180.0
         return ui.markdown(_leer_md(sun_at(dt, lat, 0.0), float(wall_az)))
+
+    # ── Pasos 5–7 (F5): usan snap_design (protección siempre presente) ────────────────
+    @render.plot
+    def chart_angulos():
+        s = snap_design()
+        if s is None:
+            return _placeholder("…")
+        lat, dt, spec = s
+        return render_sunpath(lat, current_dt=dt, year=dt.year, shading=spec,
+                              show_protractor=True,
+                              layers={LAYER_ANILLOS, LAYER_RUMBOS, LAYER_DIA, LAYER_SOL,
+                                      LAYER_TRANSPORTADOR})
+
+    @render.ui
+    def readout_angulos():
+        s = snap_design()
+        if s is None:
+            return ui.HTML("")
+        lat, dt, spec = s
+        sun = sun_at(dt, lat, 0.0)
+        wall = spec["wall_az"]
+        g = float(wall_solar_azimuth(sun["azimuth"], wall))
+        vsa = float(vertical_shadow_angle(sun["azimuth"], sun["apparent_elevation"], wall))
+        if math.isnan(vsa):
+            return ui.markdown(
+                f"- **HSA (γ):** {g:.0f}°\n\n"
+                "El Sol **no ilumina** la cara de la ventana ahora (|γ| ≥ 90° o bajo el "
+                "horizonte): no hay VSA que leer.")
+        return ui.TagList(
+            ui.markdown(f"- **HSA (γ):** {g:.0f}°\n"
+                        f"- **Elevación α:** {sun['apparent_elevation']:.0f}°\n"
+                        f"- **VSA (perfil):** {vsa:.0f}°"),
+            ui.HTML(f"\\[{edu.vsa_relation_eq_latex(sun['apparent_elevation'], g, vsa)}\\]"),
+        )
+
+    @render.plot
+    def chart_alero():
+        s = snap_design()
+        if s is None:
+            return _placeholder("…")
+        lat, dt, spec = s
+        spec_alero = {**spec, "fin_left": 0.0, "fin_right": 0.0}  # foco: solo el alero
+        return render_sunpath(lat, current_dt=dt, year=dt.year, shading=spec_alero,
+                              shade_method=input.shade_method(),
+                              layers={LAYER_ANILLOS, LAYER_RUMBOS, LAYER_DIA, LAYER_SOL,
+                                      LAYER_MASCARA})
+
+    @render.plot
+    def window_alero():
+        s = snap_design()
+        if s is None:
+            return _placeholder("…")
+        lat, dt, spec = s
+        sun = sun_at(dt, lat, 0.0)
+        return render_window_shadow(spec["wall_az"], spec["depth"], spec["window_h"],
+                                    spec["window_w"], spec["offset"],
+                                    sun["azimuth"], sun["apparent_elevation"],
+                                    ext_left=spec["ext_left"], ext_right=spec["ext_right"])
+
+    @render.ui
+    def eq_alero():
+        s = snap_design()
+        if s is None:
+            return ui.HTML("")
+        _lat, _dt, spec = s
+        cutoff = overhang_full_shade_vsa(spec["depth"], spec["window_h"], spec["offset"])
+        return ui.HTML(
+            "\\[" + edu.overhang_vsa_eq_latex(spec["window_h"], spec["offset"],
+                                              spec["depth"], cutoff) + "\\]")
+
+    @render.plot
+    def chart_celosia():
+        s = snap_design()
+        if s is None:
+            return _placeholder("…")
+        lat, dt, spec = s
+        return render_sunpath(lat, current_dt=dt, year=dt.year, shading=spec,
+                              shade_method=input.shade_method(),
+                              layers={LAYER_ANILLOS, LAYER_RUMBOS, LAYER_DIA, LAYER_SOL,
+                                      LAYER_MASCARA})
+
+    @render.plot
+    def window_celosia():
+        s = snap_design()
+        if s is None:
+            return _placeholder("…")
+        lat, dt, spec = s
+        sun = sun_at(dt, lat, 0.0)
+        return render_window_shadow(spec["wall_az"], spec["depth"], spec["window_h"],
+                                    spec["window_w"], spec["offset"],
+                                    sun["azimuth"], sun["apparent_elevation"],
+                                    ext_left=spec["ext_left"], ext_right=spec["ext_right"],
+                                    fin_left=spec["fin_left"], fin_right=spec["fin_right"])
+
+    @render.ui
+    def readout_celosia():
+        s = snap_design()
+        if s is None:
+            return ui.HTML("")
+        _lat, _dt, spec = s
+        parts = []
+        for side, fin in (("izquierda", spec["fin_left"]), ("derecha", spec["fin_right"])):
+            if fin > 0:
+                hsa = fin_full_shade_hsa(fin, spec["window_w"])
+                parts.append(ui.markdown(f"**Aleta {side}** (prof. {fin:.2f} m):"))
+                parts.append(ui.HTML(
+                    "\\[" + edu.fin_hsa_eq_latex(spec["window_w"], fin, hsa) + "\\]"))
+        if not parts:
+            parts = [ui.markdown(
+                "Añade una **aleta** (izquierda o derecha) en el panel para ver su **HSA de "
+                "corte** y cómo cierra la máscara por los lados, donde el alero no llega.")]
+        return ui.TagList(*parts)
 
 
 app = App(app_ui, server)

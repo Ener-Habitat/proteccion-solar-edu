@@ -27,3 +27,19 @@ def test_overhang_vsa_eq_substitutes_values():
     assert "1.50" in latex  # H + offset
     assert "0.60" in latex  # profundidad
     assert "68.2^\\circ" in latex
+
+
+def test_vsa_relation_eq_substitutes_values():
+    latex = edu.vsa_relation_eq_latex(elevation=48.0, gamma=1.0, vsa=48.0)
+    assert r"\tan(\mathrm{VSA})" in latex
+    assert r"\frac{\tan\alpha}{\cos\gamma}" in latex
+    assert "48.0^\\circ" in latex
+    assert "1.0^\\circ" in latex
+
+
+def test_fin_hsa_eq_substitutes_values():
+    latex = edu.fin_hsa_eq_latex(window_w=1.2, fin=0.4, hsa=71.6)
+    assert r"\arctan" in latex
+    assert "1.20" in latex  # ancho
+    assert "0.40" in latex  # profundidad de la aleta
+    assert "71.6^\\circ" in latex

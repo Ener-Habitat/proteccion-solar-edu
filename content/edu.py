@@ -62,6 +62,30 @@ def elevation_eq_latex(phi: float, delta: float, hour_angle: float, elevation: f
     )
 
 
+def vsa_relation_eq_latex(elevation: float, gamma: float, vsa: float) -> str:
+    """Relación **VSA ↔ elevación** con valores sustituidos: ``tan(VSA) = tan α / cos γ``.
+
+    ``elevation`` (α), ``gamma`` (HSA γ) y ``vsa`` (ángulo de perfil) en grados.
+    """
+    return (
+        r"\begin{aligned}"
+        r"\tan(\mathrm{VSA}) &= \frac{\tan\alpha}{\cos\gamma} \\[2pt]"
+        rf"&= \frac{{\tan {_deg(elevation)}}}{{\cos {_deg(gamma)}}}"
+        rf" \;\Rightarrow\; \mathrm{{VSA}} = {_deg(vsa)}"
+        r"\end{aligned}"
+    )
+
+
+def fin_hsa_eq_latex(window_w: float, fin: float, hsa: float) -> str:
+    """**HSA de corte de una aleta** vertical: ``HSA = arctan(ancho / profundidad)``."""
+    return (
+        r"\begin{aligned}"
+        r"\mathrm{HSA}_{\text{corte}} &= \arctan\!\frac{W}{\text{prof. aleta}} \\[2pt]"
+        rf"&= \arctan\!\frac{{{window_w:.2f}}}{{{fin:.2f}}} = {_deg(hsa)}"
+        r"\end{aligned}"
+    )
+
+
 def overhang_vsa_eq_latex(window_h: float, offset: float, depth: float, vsa: float) -> str:
     """Ecuación del **VSA de corte** de un alero horizontal con valores sustituidos.
 
