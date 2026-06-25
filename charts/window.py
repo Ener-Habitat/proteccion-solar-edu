@@ -63,14 +63,21 @@ def render_window_shadow(wall_az: float, depth: float, window_h: float, window_w
 
     top = window_h + offset                 # altura del alero sobre el antepecho
     gap = max(0.28, 0.18 * window_h)        # separación entre vistas
-    xL, xR = -ext_left, window_w + ext_right
+    # Alzado (y planta, que comparte el eje horizontal) vistos **desde el exterior** = de frente
+    # a la fachada → reflejo horizontal de la vista interior. La física ya está calculada
+    # (blocked/vsa/shadow_y con los valores reales); aquí solo se ESPEJA el dibujo:
+    # intercambiamos izquierda↔derecha de extensiones y aletas, y dentro del alzado se espejan
+    # la imagen de sombra y los rótulos de rumbo.
+    dext_left, dext_right = ext_right, ext_left
+    dfin_left, dfin_right = fin_right, fin_left
+    xL, xR = -dext_left, window_w + dext_right
     py0 = top + gap                         # línea de pared de la PLANTA (arriba del alzado)
     sx0 = xL - gap                          # línea de pared de la SECCIÓN (izq. del alzado)
 
     fig, ax = plt.subplots(figsize=(10.5, 5.2))
 
-    _alzado(ax, X, Y, blocked, lit, window_w, window_h, top, xL, xR, ext_left, ext_right, wall_az)
-    _planta(ax, depth, window_w, ext_left, ext_right, xL, xR, py0, fin_left, fin_right)
+    _alzado(ax, X, Y, blocked, lit, window_w, window_h, top, xL, xR, dext_left, dext_right, wall_az)
+    _planta(ax, depth, window_w, dext_left, dext_right, xL, xR, py0, dfin_left, dfin_right)
     _seccion(ax, depth, window_h, top, shadow_y, lit, sx0)
 
     ax.set_aspect("equal")
@@ -91,15 +98,20 @@ def render_window_shadow(wall_az: float, depth: float, window_h: float, window_w
 
 
 def _alzado(ax, X, Y, blocked, lit, window_w, window_h, top, xL, xR, ext_left, ext_right, wall_az=180.0):
-    """Vista frontal **desde el interior** (mirando hacia afuera) con la sombra real."""
+    """Vista frontal **desde el exterior** (de frente a la fachada) con la sombra real.
+
+    La sombra (``blocked``) se calcula en coordenadas de ventana y aquí se **espeja**
+    horizontalmente (``window_w − X``) para corresponder a mirar la fachada desde afuera; las
+    extensiones/aletas llegan ya intercambiadas y los rótulos de rumbo se cambian abajo."""
     if not lit:
         ax.add_patch(mp.Rectangle((0, 0), window_w, window_h, facecolor=_NOSUN, edgecolor="none"))
     else:
         cmap = mcolors.ListedColormap([_SUN, _SHADE])
-        ax.pcolormesh(X, Y, blocked.astype(float), cmap=cmap, vmin=0, vmax=1, shading="auto", zorder=1)
+        Xm = window_w - X                    # espejo horizontal (vista exterior)
+        ax.pcolormesh(Xm, Y, blocked.astype(float), cmap=cmap, vmin=0, vmax=1, shading="auto", zorder=1)
         bf = blocked.astype(float)
         if 0.0 < bf.mean() < 1.0:
-            ax.contour(X, Y, bf, levels=[0.5], colors=[_ANG], linewidths=1.5, linestyles="--", zorder=2)
+            ax.contour(Xm, Y, bf, levels=[0.5], colors=[_ANG], linewidths=1.5, linestyles="--", zorder=2)
     ax.add_patch(mp.Rectangle((0, 0), window_w, window_h, fill=False, edgecolor=_WALL, lw=2.2, zorder=3))
     # Alero de frente (ancho total) y cotas de extensión.
     ax.plot([xL, xR], [top, top], color=_WALL, lw=4, solid_capstyle="round", zorder=4)
@@ -119,14 +131,15 @@ def _alzado(ax, X, Y, blocked, lit, window_w, window_h, top, xL, xR, ext_left, e
     ax.text(xh + 0.05, window_h / 2, f"alto {window_h:.2f} m", fontsize=6.5, color="#666",
             ha="center", va="center", rotation=90)
 
-    # Rumbo de cada borde, visto desde el interior (se mira hacia +wall_az): la izquierda
-    # del observador es wall_az−90 y la derecha wall_az+90. Gira con la orientación.
-    ax.text(xL - 0.08, top, f"{_rumbo(wall_az - 90)} ←", fontsize=7.5, color="#888",
+    # Rumbo de cada borde, visto desde el EXTERIOR (se mira hacia −wall_az, de frente al muro):
+    # la izquierda del observador es wall_az+90 y la derecha wall_az−90 (espejo de la vista
+    # interior). Gira con la orientación.
+    ax.text(xL - 0.08, top, f"{_rumbo(wall_az + 90)} ←", fontsize=7.5, color="#888",
             ha="right", va="center")
-    ax.text(xR + 0.08, top, f"→ {_rumbo(wall_az + 90)}", fontsize=7.5, color="#888",
+    ax.text(xR + 0.08, top, f"→ {_rumbo(wall_az - 90)}", fontsize=7.5, color="#888",
             ha="left", va="center")
 
-    ax.text(window_w / 2, -0.46, "Alzado — vista desde el interior", fontsize=9,
+    ax.text(window_w / 2, -0.46, "Alzado — vista desde el exterior", fontsize=9,
             ha="center", va="center", color="#444")
 
 
