@@ -16,7 +16,13 @@ from datetime import date, datetime
 
 from shiny import App, reactive, render, ui
 
-from charts import render_coords, render_sunpath, render_window_shadow
+from charts import (
+    impact_summary,
+    render_coords,
+    render_impact,
+    render_sunpath,
+    render_window_shadow,
+)
 from charts.sunpath import (
     LAYER_ANALEMA,
     LAYER_ANILLOS,
@@ -536,6 +542,22 @@ def _step7_celosia():
     )
 
 
+def _step8_impacto():
+    """Paso 8 · Impacto: mapa fecha×hora del sol directo en la ventana + balance estacional."""
+    return ui.div(
+        *_step_header("s8"),
+        ui.card(
+            ui.card_header("Mapa anual: ¿cuándo entra el Sol a la ventana?"),
+            ui.output_plot("chart_impacto", height="420px"),
+        ),
+        ui.card(
+            ui.card_header("Balance estacional (solsticios)"),
+            ui.output_ui("readout_impacto"),
+        ),
+        class_="step-pane",
+    )
+
+
 _STEP_BUILDERS = {
     "s1": _step1_coordenadas,
     "s2": _step2_trayectoria,
@@ -544,6 +566,7 @@ _STEP_BUILDERS = {
     "s5": _step5_angulos,
     "s6": _step6_alero,
     "s7": _step7_celosia,
+    "s8": _step8_impacto,
 }
 
 
@@ -670,6 +693,25 @@ def _eventos_md(ev: dict) -> str:
         f"- **Mediodía solar:** {_fmt_hm(ev['solar_noon'])}\n"
         f"- **Duración del día:** {ev['day_length']:.1f} h{extra}\n"
         f"- **Elevación máxima:** {ev['max_elevation']:.1f}°\n"
+    )
+
+
+def _impacto_md(summary: dict) -> str:
+    """Markdown con el balance de horas de sol/sombra en verano e invierno + lectura."""
+    def line(label, x):
+        if x["sun"] < 0.05:
+            return f"- **{label}:** la fachada **no recibe sol directo** ese día."
+        return (f"- **{label}:** {x['sun']:.1f} h de sol en la fachada → "
+                f"**{x['shaded']:.1f} h sombreadas**, {x['exposed']:.1f} h expuestas.")
+
+    v, w = summary["verano"], summary["invierno"]
+    return (
+        f"{line('Verano (21 jun)', v)}\n"
+        f"{line('Invierno (21 dic)', w)}\n\n"
+        "En clima cálido el objetivo es **sombrear en verano** (sobrecalentamiento) y, si se "
+        "busca ganancia, **dejar pasar el Sol bajo de invierno**. Ojo: en latitudes mexicanas "
+        "(< 23.5°) el Sol de verano pasa **al norte**, así que una fachada al **sur** se "
+        "comporta muy distinto a la intuición del hemisferio norte de latitud media."
     )
 
 
@@ -999,6 +1041,23 @@ def server(input, output, session):
                 "Añade una **aleta** (izquierda o derecha) en el panel para ver su **HSA de "
                 "corte** y cómo cierra la máscara por los lados, donde el alero no llega.")]
         return ui.TagList(*parts)
+
+    # ── Paso 8 (F6): impacto estacional ───────────────────────────────────────────────
+    @render.plot
+    def chart_impacto():
+        s = snap_design()
+        if s is None:
+            return _placeholder("…")
+        lat, dt, spec = s
+        return render_impact(lat, spec, year=dt.year)
+
+    @render.ui
+    def readout_impacto():
+        s = snap_design()
+        if s is None:
+            return ui.HTML("")
+        lat, dt, spec = s
+        return ui.markdown(_impacto_md(impact_summary(lat, spec, year=dt.year)))
 
 
 app = App(app_ui, server)
